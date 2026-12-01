@@ -570,6 +570,45 @@ except (ValueError, TypeError):
 if CHAT_COMPLETION_ESTIMATED_RATE <= 0:
     CHAT_COMPLETION_ESTIMATED_RATE = 4.9
 
+# Sunway: image-editing safeguards (utils/images/edit_guard.py, applied in routers/images.py
+# image_edits). All plain env, so a restart applies them. They exist because Qwen-Image-2.1
+# (Nov 2026 measurements through the LiteLLM gateway, single runs) serves ONE request at a time:
+# ~5s at 512px, ~15s at 1024px, ~70s at 2048px (output follows input size when no size is set),
+# four parallel requests finished at 15/29/43/57s, and more than 4 input images is rejected by
+# the model with a 400. Re-derive these if the model, its replica count or its GPU changes.
+#
+# Max input images per edit. The chat flow gathers images from the last TWO messages that have
+# images (up to RAG_FILE_MAX_COUNT each), so without a cap an ordinary user can send more than the
+# model accepts. Newest images win, and the user is told when some were skipped. The model's own
+# hard limit is 4 and the extra latency is small (1 image ~4.7s, 4 images ~8.4s), so that is the
+# default. Several inputs still produce ONE output image. Minimum 1.
+try:
+    IMAGE_EDIT_MAX_INPUT_IMAGES = max(1, int(os.getenv('IMAGE_EDIT_MAX_INPUT_IMAGES', '4')))
+except (ValueError, TypeError):
+    IMAGE_EDIT_MAX_INPUT_IMAGES = 4
+
+# Longest edge, in pixels, an input image is downscaled to before it is sent (aspect ratio kept,
+# never upscaled, smaller images are passed through untouched). Latency grows steeply with
+# resolution and, with no IMAGE_EDIT_SIZE set, the OUTPUT follows the input. 0 disables.
+try:
+    IMAGE_EDIT_MAX_EDGE = max(0, int(os.getenv('IMAGE_EDIT_MAX_EDGE', '1024')))
+except (ValueError, TypeError):
+    IMAGE_EDIT_MAX_EDGE = 1024
+
+# Image edits allowed in flight per pod. The backend is serial, so more in flight only adds wait;
+# this bounds how long the last one waits (4 x ~15s at 1024px = ~1 minute, well under the 300s
+# AIOHTTP_CLIENT_TIMEOUT). Requests past the cap wait for a slot, then fail with a clear "busy"
+# message after IMAGE_EDIT_QUEUE_TIMEOUT seconds. Per pod, so it scales with replicas. 0 disables.
+try:
+    IMAGE_EDIT_MAX_CONCURRENCY = max(0, int(os.getenv('IMAGE_EDIT_MAX_CONCURRENCY', '4')))
+except (ValueError, TypeError):
+    IMAGE_EDIT_MAX_CONCURRENCY = 4
+
+try:
+    IMAGE_EDIT_QUEUE_TIMEOUT = max(0, int(os.getenv('IMAGE_EDIT_QUEUE_TIMEOUT', '90')))
+except (ValueError, TypeError):
+    IMAGE_EDIT_QUEUE_TIMEOUT = 90
+
 
 AIOHTTP_CLIENT_SESSION_SSL = os.getenv('AIOHTTP_CLIENT_SESSION_SSL', 'True').lower() == 'true'
 

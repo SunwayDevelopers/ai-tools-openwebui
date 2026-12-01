@@ -69,6 +69,35 @@ Plain env vars are read on every restart. PersistentConfig vars take the DB valu
 - After changing a Secret, restart the deployment (`kubectl rollout restart deploy/<name> -n <ns>`) and expect an outage window.
 - Secrets that were committed earlier remain in git history. This is accepted ⟦approver, date⟧.
 
+### Image editing (V2, branch `feat/image-edit`)
+
+Users can edit an attached image through the `edit_image` tool. It is offered only when `ENABLE_IMAGE_EDIT` is on, the model has the image-generation capability, and the user has the image-generation toggle on.
+
+Values file (manifest repo), all plain env:
+
+| Variable | Value / default | Notes |
+| --- | --- | --- |
+| `ENABLE_IMAGE_EDIT` | `"true"` | |
+| `IMAGE_EDIT_ENGINE` | `"openai"` | |
+| `IMAGE_EDIT_MODEL` | `Qwen/Qwen-Image-2.1` | served through the shared LiteLLM gateway |
+| `IMAGES_EDIT_OPENAI_API_BASE_URL` | the LiteLLM `/v1` URL | set it explicitly; it falls back to `OPENAI_API_BASE_URL`, which the chart does not set |
+| `IMAGES_EDIT_OPENAI_API_KEY` | Secret key | add it to `schat-<env>-secret`, then restart. The same value as `OPENAI_API_KEYS` works. |
+| `IMAGE_EDIT_MAX_INPUT_IMAGES` | `4` | the model's own limit. The newest images win; extras are skipped and the user is told (a status line in the chat flow, a note in the tool result). |
+| `IMAGE_EDIT_MAX_EDGE` | `1024` | longest edge in px; larger inputs are downscaled. `0` disables. |
+| `IMAGE_EDIT_MAX_CONCURRENCY` | `4` | edits in flight **per pod**. `0` disables. |
+| `IMAGE_EDIT_QUEUE_TIMEOUT` | `90` | seconds a waiting edit queues before a "busy, try again" error |
+
+Capacity: the model serves one request at a time. A 512 px input takes about 5s, 1024 px about 15s, 2048 px about 71s, hence the 1024 cap. More than 4 images in a request is rejected by the model. Extra requests queue and run one after another, so the concurrency cap bounds waiting, not throughput. More model replicas were not approved at the time being.
+
+Behaviour to know:
+
+- Several input images produce **one** output image (the model combines or references them). There is no "edit each image separately"; that would need one request per image.
+- Uploads cannot be zips (the allowlist has no archive types), but a user can attach many images. The cap handles that.
+- An image over 64 megapixels is refused with a 400 before it is decoded.
+- Generation (`IMAGE_GENERATION_*`) is a separate endpoint and is untouched.
+- Edits made inside a chat request may hold a chat-completion slot while they run. This has not been checked under load.
+- Not yet verified inside schat itself, only against the gateway and by unit tests (`test/test_image_edit_guard.py`). After deploying to staging, run an edit from the UI before anything else.
+
 ### Env files for local dev
 
 `.env.example` is the baseline for anything that is not `dev.ps1`. It marks each variable `[dev.ps1 wins]` or `[PersistentConfig]`. Real values come from ⟦secrets manager⟧, never from Confluence. Local infrastructure comes from `docker-compose.dev.yml` (Postgres, Qdrant, Docling, SearXNG, MinIO, Redis).
@@ -94,7 +123,7 @@ Do these on staging, then on production:
 3. Upload one **scanned** PDF and check the log for a Docling call. A blank `DOCLING_SERVER_URL` does not error; extraction silently falls back to weaker local loaders.
 4. Ask a question over a knowledge base. Reranking should run. A missing reranker key or URL leaves it configured but never called.
 5. Web search returns results (SearXNG).
-6. Generate an image.
+6. Generate an image. If image editing is enabled, also attach an image and ask for a change.
 7. From schat, generate a slide deck through SDeck.
 8. Send a message containing a made-up NRIC such as `900101-14-5678` and confirm it is redacted. Then look for a row in `guardrail_event`.
 9. Check `GET /api/v1/retrieval/embedding` as an admin if you touched embedding settings.

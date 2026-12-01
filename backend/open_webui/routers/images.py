@@ -17,7 +17,13 @@ from open_webui.config import (
     IMAGE_URL_RESPONSE_MODELS_REGEX_PATTERN,
 )
 from open_webui.constants import ERROR_MESSAGES
-from open_webui.env import AIOHTTP_CLIENT_ALLOW_REDIRECTS, AIOHTTP_CLIENT_SESSION_SSL, ENABLE_FORWARD_USER_INFO_HEADERS
+from open_webui.env import (
+    AIOHTTP_CLIENT_ALLOW_REDIRECTS,
+    AIOHTTP_CLIENT_SESSION_SSL,
+    ENABLE_FORWARD_USER_INFO_HEADERS,
+    IMAGE_EDIT_MAX_INPUT_IMAGES,
+)
+from open_webui.utils.images.edit_guard import edit_admission, limit_inputs, prepare_inputs
 from open_webui.models.chats import Chats
 from open_webui.retrieval.web.utils import validate_url
 from open_webui.routers.files import get_file_content_by_id, upload_file_handler
@@ -659,6 +665,25 @@ async def image_edits(
     metadata: dict | None = None,
     user=Depends(get_verified_user),
 ):
+    """Sunway: guarded entry point. Caps the number of input images and bounds how many edits run
+    at once per pod, then hands off to `_image_edits_impl` (the original body, with one added
+    downscale step). Callers (the route, the chat flow, the edit_image tool) keep using this name.
+    See utils/images/edit_guard.py and the IMAGE_EDIT_* block in env.py.
+    """
+    form_data.image, dropped = limit_inputs(form_data.image)
+    if dropped:
+        log.info('Image edit: %d input image(s) over the cap of %d were dropped', dropped, IMAGE_EDIT_MAX_INPUT_IMAGES)
+
+    async with edit_admission.slot():
+        return await _image_edits_impl(request, form_data, metadata, user)
+
+
+async def _image_edits_impl(
+    request: Request,
+    form_data: EditImageForm,
+    metadata: dict | None,
+    user,
+):
     size = None
     width, height = None, None
     metadata = metadata or {}
@@ -719,6 +744,12 @@ async def image_edits(
             # Load all images in parallel for better performance
             form_data.image = list(await asyncio.gather(*[load_url_image(img) for img in form_data.image]))
     except Exception as e:
+        raise HTTPException(status_code=400, detail=ERROR_MESSAGES.DEFAULT(e))
+
+    # Sunway: shrink oversized inputs (output follows input size, and latency grows steeply with it).
+    try:
+        form_data.image = await prepare_inputs(form_data.image)
+    except ValueError as e:
         raise HTTPException(status_code=400, detail=ERROR_MESSAGES.DEFAULT(e))
 
     def get_image_file_item(base64_string, param_name='image'):
