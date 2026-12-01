@@ -27,7 +27,7 @@ What actually runs is whatever `image.tag` the manifest pins. Check it there, no
 1. Push your code. A push does **not** deploy anything.
 2. GitHub → Actions → **Build and Deploy** → *Run workflow*. Choose `staging` or `production`. Leave `image_tag` blank to build from the selected ref.
 3. The workflow builds the image (linux/amd64), pushes it to ACR tagged with the SHA, then commits `ci: deploy <sha> to <env>` to the manifest repo, changing only `image.tag` in that environment's values file.
-4. The cluster picks up the new tag (either ArgoCD sync or manual `helm upgrade`).
+4. ArgoCD syncs the manifest repo's `main` branch to the cluster, so the new tag rolls out on its own. If it shows out of sync, ask the platform owner to re-sync.
 
 Things to know:
 
@@ -150,7 +150,7 @@ Known traps:
 - **`/static` shows upstream branding**: `STATIC_DIR` is unset.
 - **Security headers**: `PERMISSIONS_POLICY` must have no spaces after commas, or it is silently ignored.
 - **Retention**: chats are capped at 30 per user and expire after 30 days (`utils/retention.py`). `scripts/reap_orphan_files.py` removes files left behind by old deletions (dry-run by default, `--purge` to delete).
-- **Load**: production saturates at about five chat completions per second on one replica (see the production load test page in Confluence). There is no admission control on `main` or `staging`: it exists only on the `feat/high-usage` branch (commit `c43943183`, with a frontend "taking longer than usual" message in `33f3559`) and was reverted from `main` on 2026-09-28. Under overload requests queue and then fail with a generic connection error.
+- **Load**: production saturates at about five chat completions per second on one replica (see the production load test page in Confluence). There is no admission control on `main` or `staging`: it exists only on `feat/high-usage` and the branches built on it, such as `feat/image-edit` (commit `c43943183`, with a frontend "taking longer than usual" message in `33f3559`). It was reverted from `main` on 2026-09-28. Under overload requests queue and then fail with a generic connection error.
 
 ---
 
@@ -171,8 +171,8 @@ Model hosting is moving to the shared namespace `project-llm-deployment`. When a
 
 ## 8. Open items (verify, then delete from this list)
 
-- Branches: `main` is production, `staging` is the experiment line. As of 2026-11-22 the two have identical code, but the **staging deployment** still runs image `33f3559`, built from `feat/high-usage`, which has admission control and the high-usage message that neither branch contains. Redeploying staging from `staging` drops them unless they are ported first. ⟦decide: port or retire⟧
-- ⟦ArgoCD or manual sync⟧
+- Branches: `main` is production and `staging` is the experiment line. The V2 work sits on `feat/image-edit`, which already contains `feat/high-usage` (admission control, the high-usage message) and `hotfix`, plus image editing. The **staging deployment** runs an image built from `feat/image-edit` (`63d0bea`). Redeploying staging from `staging` would drop all of it. ⟦decide: when to merge `feat/image-edit` into `staging`, then `main`⟧
+- **`main` and `staging` cannot build an image today.** `onnxruntime-node` downloads a file from a Microsoft release that no longer exists (404). The fix is one line in the `Dockerfile` (`ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip`) and exists only on `hotfix`, `feat/high-usage` and `feat/image-edit`. Production keeps running its older image, but a redeploy from `main` fails until the fix is merged.
+- The current branch map, the PCAI model setup and the known multi-tenancy issues are on the Confluence page "PCAI and SCore.ai Documentation".
 - ⟦tenant migration procedure, owner, and which tenants have `guardrail_event`⟧
 - ⟦live check that `ENABLE_PERSISTENT_CONFIG` is `false` in both environments⟧
-- ⟦a stale comment in the values files still says "Flash / Coder / Deepthink"⟧
