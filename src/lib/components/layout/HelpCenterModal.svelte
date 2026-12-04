@@ -113,6 +113,18 @@
 			answer:
 				'Yes — just describe what you want and ask for it. Once the image(s) are generated, you can also copy it by pressing the icon at top right of the image or download it into your local folder.\n\nGenerated images are illustrative. Do not rely on them for anything needing accurate text, logos, charts or figures — image models reproduce those unreliably.'
 		},
+		// Sunway: only listed where ENABLE_IMAGE_EDIT is on, so the FAQ never promises a feature the
+		// deployment does not have. The "4 images" figure is the IMAGE_EDIT_MAX_INPUT_IMAGES default.
+		...($config?.features?.enable_image_edit
+			? [
+					{
+						category: 'Images',
+						question: 'Can it edit an image I upload?',
+						answer:
+							'Yes — attach the image and describe the change, for example “remove the background” or “change apply to orange”. It can process up to 4 images at a time and several images are combined into a single result so you get one image back, not one per upload. If you attach more than 4, only the most recent are used and you are told which were skipped. Large images are scaled down so the result may be smaller than your original.\n\nEdits take longer than a normal reply (typically 5–20 seconds) and are queued when many people are editing at once. If you see “busy”, wait a minute and try again.'
+					}
+				]
+			: []),
 		{
 			category: 'Privacy',
 			question: 'Will the information I send in get exposed to the public?',

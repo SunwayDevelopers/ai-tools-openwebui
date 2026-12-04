@@ -525,6 +525,90 @@ try:
 except (ValueError, TypeError):
     AIOHTTP_CLIENT_TIMEOUT = 300
 
+# Sunway: admission cap on chat completions in flight, process-wide (routers/openai.py
+# generate_chat_completion). The Sep 2026 prod load test (see sunway-schat-notes.md)
+# measured a FLAT ~4.9 completions/sec ceiling at 50, 200 and 300 concurrent users alike --
+# that ceiling belongs to the model-serving backend (single replica, Recreate strategy) and
+# isn't something this repo can raise. What we control is what happens to a request once
+# the backend is saturated: today, every request piles onto the backend unbounded and just
+# waits out its own AIOHTTP_CLIENT_TIMEOUT clock in silence -- fine at 50 real users
+# (measured ~20 in flight, comfortable), ugly at 200-300 (150-228 in flight, 30-90s+ waits,
+# one run stalled ~40s). This semaphore bounds how many completions this pod holds open at
+# once; requests past the cap wait for a slot instead of piling on unbounded (see
+# CHAT_COMPLETION_QUEUE_TIMEOUT below for how long they wait before we give up honestly).
+# Default 80: comfortably above the ~50-in-flight "everyone submits at once" spike the report
+# flags as the one real risk at expected launch load, well below the 150+ band where waits
+# turn into 30s+ and the odd full stall. Re-derive once replica count or backend concurrency
+# changes -- this number is tied to the Sep 2026 single-replica measurement, not a law of
+# nature. 0 disables the cap (unbounded, upstream/pre-existing behaviour).
+try:
+    CHAT_COMPLETION_MAX_CONCURRENCY = int(os.getenv('CHAT_COMPLETION_MAX_CONCURRENCY', '80'))
+except (ValueError, TypeError):
+    CHAT_COMPLETION_MAX_CONCURRENCY = 80
+
+# Sunway: max seconds a chat completion may wait for an admission slot (above) before this
+# pod gives up and returns a clear "high demand" error instead of the request silently
+# waiting on top of whatever it then waits for the backend itself. Chosen to comfortably
+# absorb the measured 50-user spike (~10s) and the 200-user median (~33s) while bailing out
+# well before it compounds with AIOHTTP_CLIENT_TIMEOUT (300s) or the 90-132s tail seen at
+# 300 users. 0 disables the wait cap (wait indefinitely for a slot).
+try:
+    CHAT_COMPLETION_QUEUE_TIMEOUT = int(os.getenv('CHAT_COMPLETION_QUEUE_TIMEOUT', '45'))
+except (ValueError, TypeError):
+    CHAT_COMPLETION_QUEUE_TIMEOUT = 45
+
+# Sunway: rough completions/sec used ONLY to turn a queue position into an estimated wait shown
+# to a queued user (the live "high demand" status in routers/openai.py). Never used for the
+# actual admission gate -- CHAT_COMPLETION_MAX_CONCURRENCY does that; a stale value here only
+# makes the displayed ETA wrong, never the real wait. Seed value is the flat ceiling measured in
+# the Sep 2026 prod load test (see sunway-schat-notes.md) -- re-derive whenever that changes
+# (more replicas, more backend concurrency, a re-run of the test).
+try:
+    CHAT_COMPLETION_ESTIMATED_RATE = float(os.getenv('CHAT_COMPLETION_ESTIMATED_RATE', '4.9'))
+except (ValueError, TypeError):
+    CHAT_COMPLETION_ESTIMATED_RATE = 4.9
+if CHAT_COMPLETION_ESTIMATED_RATE <= 0:
+    CHAT_COMPLETION_ESTIMATED_RATE = 4.9
+
+# Sunway: image-editing safeguards (utils/images/edit_guard.py, applied in routers/images.py
+# image_edits). All plain env, so a restart applies them. They exist because Qwen-Image-2.1
+# (Nov 2026 measurements through the LiteLLM gateway, single runs) serves ONE request at a time:
+# ~5s at 512px, ~15s at 1024px, ~70s at 2048px (output follows input size when no size is set),
+# four parallel requests finished at 15/29/43/57s, and more than 4 input images is rejected by
+# the model with a 400. Re-derive these if the model, its replica count or its GPU changes.
+#
+# Max input images per edit. The chat flow gathers images from the last TWO messages that have
+# images (up to RAG_FILE_MAX_COUNT each), so without a cap an ordinary user can send more than the
+# model accepts. Newest images win, and the user is told when some were skipped. The model's own
+# hard limit is 4 and the extra latency is small (1 image ~4.7s, 4 images ~8.4s), so that is the
+# default. Several inputs still produce ONE output image. Minimum 1.
+try:
+    IMAGE_EDIT_MAX_INPUT_IMAGES = max(1, int(os.getenv('IMAGE_EDIT_MAX_INPUT_IMAGES', '4')))
+except (ValueError, TypeError):
+    IMAGE_EDIT_MAX_INPUT_IMAGES = 4
+
+# Longest edge, in pixels, an input image is downscaled to before it is sent (aspect ratio kept,
+# never upscaled, smaller images are passed through untouched). Latency grows steeply with
+# resolution and, with no IMAGE_EDIT_SIZE set, the OUTPUT follows the input. 0 disables.
+try:
+    IMAGE_EDIT_MAX_EDGE = max(0, int(os.getenv('IMAGE_EDIT_MAX_EDGE', '1024')))
+except (ValueError, TypeError):
+    IMAGE_EDIT_MAX_EDGE = 1024
+
+# Image edits allowed in flight per pod. The backend is serial, so more in flight only adds wait;
+# this bounds how long the last one waits (4 x ~15s at 1024px = ~1 minute, well under the 300s
+# AIOHTTP_CLIENT_TIMEOUT). Requests past the cap wait for a slot, then fail with a clear "busy"
+# message after IMAGE_EDIT_QUEUE_TIMEOUT seconds. Per pod, so it scales with replicas. 0 disables.
+try:
+    IMAGE_EDIT_MAX_CONCURRENCY = max(0, int(os.getenv('IMAGE_EDIT_MAX_CONCURRENCY', '4')))
+except (ValueError, TypeError):
+    IMAGE_EDIT_MAX_CONCURRENCY = 4
+
+try:
+    IMAGE_EDIT_QUEUE_TIMEOUT = max(0, int(os.getenv('IMAGE_EDIT_QUEUE_TIMEOUT', '90')))
+except (ValueError, TypeError):
+    IMAGE_EDIT_QUEUE_TIMEOUT = 90
+
 
 AIOHTTP_CLIENT_SESSION_SSL = os.getenv('AIOHTTP_CLIENT_SESSION_SSL', 'True').lower() == 'true'
 

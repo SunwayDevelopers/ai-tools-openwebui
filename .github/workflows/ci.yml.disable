@@ -1,0 +1,43 @@
+# CI for schat.ai. Kept DISABLED (the .disable suffix stops GitHub from running it).
+#
+# Status: UNTESTED DRAFT. It has never run on GitHub. The backend suite passes locally
+# (311 tests on Python 3.12); CI uses Python 3.11 like the Dockerfile.
+#
+# To enable: `git mv .github/workflows/ci.yml.disable .github/workflows/ci.yml` on a throwaway
+# branch, open a PR, and confirm the job goes green once before relying on it. Check install time
+# first: it installs ~170 packages (CPU torch, transformers, chromadb) and counts against Actions
+# minutes. On the free plan required checks and branch protection may not be available.
+#
+# The format check covers only the Python files changed in the PR, because a few files already
+# fail `ruff format --check` on main.
+name: CI
+on:
+  pull_request:
+    branches: [main, staging, feat/high-usage]
+  workflow_dispatch:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install (CPU torch first, as in the Dockerfile)
+        run: |
+          pip install 'torch<=2.9.1' --index-url https://download.pytorch.org/whl/cpu
+          pip install -r backend/requirements.txt ruff
+      - name: Format check (only Python files changed in this PR)
+          pip install -r backend/requirements.txt ruff
+      - name: Format check (only Python files changed in this PR)
+        run: |
+          git diff --name-only --diff-filter=ACMR "origin/${{ github.base_ref }}...HEAD" -- '*.py' | xargs -r ruff format --check
+      - name: Unit tests
+        run: python -m pytest backend/open_webui/test -q

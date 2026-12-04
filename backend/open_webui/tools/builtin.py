@@ -31,6 +31,7 @@ from open_webui.routers.images import (
     image_edits,
     image_generations,
 )
+from open_webui.utils.images.edit_guard import dropped_notice, limit_inputs
 from open_webui.routers.memories import (
     AddMemoryForm,
     MemoryUpdateModel,
@@ -370,6 +371,10 @@ async def edit_image(
     try:
         user = UserModel(**__user__) if __user__ else None
 
+        # Sunway: the model is told to pass the notice on, since this path has no user-facing status
+        _, dropped = limit_inputs(image_urls)
+        notice = dropped_notice(dropped)
+
         images = await image_edits(
             request=__request__,
             form_data=EditImageForm(prompt=prompt, image=image_urls),
@@ -400,16 +405,22 @@ async def edit_image(
                 }
             )
             # Return a message indicating the image is already displayed
+            message = 'The edited image has been successfully generated and is already visible to the user in the chat. You do not need to display or embed the image again - just acknowledge that it has been created.'
+            if notice:
+                message += f' Also tell the user this: {notice}'
             return json.dumps(
                 {
                     'status': 'success',
-                    'message': 'The edited image has been successfully generated and is already visible to the user in the chat. You do not need to display or embed the image again - just acknowledge that it has been created.',
+                    'message': message,
                     'images': images,
                 },
                 ensure_ascii=False,
             )
 
-        return json.dumps({'status': 'success', 'images': images}, ensure_ascii=False)
+        result = {'status': 'success', 'images': images}
+        if notice:
+            result['notice'] = notice
+        return json.dumps(result, ensure_ascii=False)
     except Exception as e:
         log.exception(f'edit_image error: {e}')
         return json.dumps({'error': str(e)})

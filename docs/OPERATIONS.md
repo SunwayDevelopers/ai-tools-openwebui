@@ -27,7 +27,7 @@ What actually runs is whatever `image.tag` the manifest pins. Check it there, no
 1. Push your code. A push does **not** deploy anything.
 2. GitHub → Actions → **Build and Deploy** → *Run workflow*. Choose `staging` or `production`. Leave `image_tag` blank to build from the selected ref.
 3. The workflow builds the image (linux/amd64), pushes it to ACR tagged with the SHA, then commits `ci: deploy <sha> to <env>` to the manifest repo, changing only `image.tag` in that environment's values file.
-4. The cluster picks up the new tag (either ArgoCD sync or manual `helm upgrade`).
+4. ArgoCD syncs the manifest repo's `main` branch to the cluster, so the new tag rolls out on its own. If it shows out of sync, ask the platform owner to re-sync.
 
 Things to know:
 
@@ -69,6 +69,35 @@ Plain env vars are read on every restart. PersistentConfig vars take the DB valu
 - After changing a Secret, restart the deployment (`kubectl rollout restart deploy/<name> -n <ns>`) and expect an outage window.
 - Secrets that were committed earlier remain in git history. This is accepted ⟦approver, date⟧.
 
+### Image editing (V2, branch `feat/image-edit`)
+
+Users can edit an attached image through the `edit_image` tool. It is offered only when `ENABLE_IMAGE_EDIT` is on, the model has the image-generation capability, and the user has the image-generation toggle on.
+
+Values file (manifest repo), all plain env:
+
+| Variable | Value / default | Notes |
+| --- | --- | --- |
+| `ENABLE_IMAGE_EDIT` | `"true"` | |
+| `IMAGE_EDIT_ENGINE` | `"openai"` | |
+| `IMAGE_EDIT_MODEL` | `Qwen/Qwen-Image-2.1` | served through the shared LiteLLM gateway |
+| `IMAGES_EDIT_OPENAI_API_BASE_URL` | the LiteLLM `/v1` URL | set it explicitly; it falls back to `OPENAI_API_BASE_URL`, which the chart does not set |
+| `IMAGES_EDIT_OPENAI_API_KEY` | Secret key | add it to `schat-<env>-secret`, then restart. The same value as `OPENAI_API_KEYS` works. |
+| `IMAGE_EDIT_MAX_INPUT_IMAGES` | `4` | the model's own limit. The newest images win; extras are skipped and the user is told (a status line in the chat flow, a note in the tool result). |
+| `IMAGE_EDIT_MAX_EDGE` | `1024` | longest edge in px; larger inputs are downscaled. `0` disables. |
+| `IMAGE_EDIT_MAX_CONCURRENCY` | `4` | edits in flight **per pod**. `0` disables. |
+| `IMAGE_EDIT_QUEUE_TIMEOUT` | `90` | seconds a waiting edit queues before a "busy, try again" error |
+
+Capacity: the model serves one request at a time. A 512 px input takes about 5s, 1024 px about 15s, 2048 px about 71s, hence the 1024 cap. More than 4 images in a request is rejected by the model. Extra requests queue and run one after another, so the concurrency cap bounds waiting, not throughput. More model replicas were not approved at the time being.
+
+Behaviour to know:
+
+- Several input images produce **one** output image (the model combines or references them). There is no "edit each image separately"; that would need one request per image.
+- Uploads cannot be zips (the allowlist has no archive types), but a user can attach many images. The cap handles that.
+- An image over 64 megapixels is refused with a 400 before it is decoded.
+- Generation (`IMAGE_GENERATION_*`) is a separate endpoint and is untouched.
+- Edits made inside a chat request may hold a chat-completion slot while they run. This has not been checked under load.
+- Not yet verified inside schat itself, only against the gateway and by unit tests (`test/test_image_edit_guard.py`). After deploying to staging, run an edit from the UI before anything else.
+
 ### Env files for local dev
 
 `.env.example` is the baseline for anything that is not `dev.ps1`. It marks each variable `[dev.ps1 wins]` or `[PersistentConfig]`. Real values come from ⟦secrets manager⟧, never from Confluence. Local infrastructure comes from `docker-compose.dev.yml` (Postgres, Qdrant, Docling, SearXNG, MinIO, Redis).
@@ -94,7 +123,7 @@ Do these on staging, then on production:
 3. Upload one **scanned** PDF and check the log for a Docling call. A blank `DOCLING_SERVER_URL` does not error; extraction silently falls back to weaker local loaders.
 4. Ask a question over a knowledge base. Reranking should run. A missing reranker key or URL leaves it configured but never called.
 5. Web search returns results (SearXNG).
-6. Generate an image.
+6. Generate an image. If image editing is enabled, also attach an image and ask for a change.
 7. From schat, generate a slide deck through SDeck.
 8. Send a message containing a made-up NRIC such as `900101-14-5678` and confirm it is redacted. Then look for a row in `guardrail_event`.
 9. Check `GET /api/v1/retrieval/embedding` as an admin if you touched embedding settings.
@@ -121,7 +150,7 @@ Known traps:
 - **`/static` shows upstream branding**: `STATIC_DIR` is unset.
 - **Security headers**: `PERMISSIONS_POLICY` must have no spaces after commas, or it is silently ignored.
 - **Retention**: chats are capped at 30 per user and expire after 30 days (`utils/retention.py`). `scripts/reap_orphan_files.py` removes files left behind by old deletions (dry-run by default, `--purge` to delete).
-- **Load**: production saturates at about five chat completions per second on one replica (see the production load test page in Confluence). There is no admission control on `main` or `staging`: it exists only on the `feat/high-usage` branch (commit `c43943183`, with a frontend "taking longer than usual" message in `33f3559`) and was reverted from `main` on 2026-09-28. Under overload requests queue and then fail with a generic connection error.
+- **Load**: production saturates at about five chat completions per second on one replica (see the production load test page in Confluence). There is no admission control on `main` or `staging`: it exists only on `feat/high-usage` and the branches built on it, such as `feat/image-edit` (commit `c43943183`, with a frontend "taking longer than usual" message in `33f3559`). It was reverted from `main` on 2026-09-28. Under overload requests queue and then fail with a generic connection error.
 
 ---
 
@@ -142,8 +171,8 @@ Model hosting is moving to the shared namespace `project-llm-deployment`. When a
 
 ## 8. Open items (verify, then delete from this list)
 
-- Branches: `main` is production, `staging` is the experiment line. As of 2026-11-22 the two have identical code, but the **staging deployment** still runs image `33f3559`, built from `feat/high-usage`, which has admission control and the high-usage message that neither branch contains. Redeploying staging from `staging` drops them unless they are ported first. ⟦decide: port or retire⟧
-- ⟦ArgoCD or manual sync⟧
+- Branches: `main` is production and `staging` is the experiment line. The V2 work sits on `feat/image-edit`, which already contains `feat/high-usage` (admission control, the high-usage message) and `hotfix`, plus image editing. The **staging deployment** runs an image built from `feat/image-edit` (`63d0bea`). Redeploying staging from `staging` would drop all of it. ⟦decide: when to merge `feat/image-edit` into `staging`, then `main`⟧
+- **`main` and `staging` cannot build an image today.** `onnxruntime-node` downloads a file from a Microsoft release that no longer exists (404). The fix is one line in the `Dockerfile` (`ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip`) and exists only on `hotfix`, `feat/high-usage` and `feat/image-edit`. Production keeps running its older image, but a redeploy from `main` fails until the fix is merged.
+- The current branch map, the PCAI model setup and the known multi-tenancy issues are on the Confluence page "PCAI and SCore.ai Documentation".
 - ⟦tenant migration procedure, owner, and which tenants have `guardrail_event`⟧
 - ⟦live check that `ENABLE_PERSISTENT_CONFIG` is `false` in both environments⟧
-- ⟦a stale comment in the values files still says "Flash / Coder / Deepthink"⟧

@@ -83,6 +83,7 @@ def get_authenticated_app_config(request) -> dict:
         'enable_code_execution': config.ENABLE_CODE_EXECUTION,
         'enable_code_interpreter': config.ENABLE_CODE_INTERPRETER,
         'enable_image_generation': config.ENABLE_IMAGE_GENERATION,
+        'enable_image_edit': config.ENABLE_IMAGE_EDIT,
         'enable_autocomplete_generation': config.ENABLE_AUTOCOMPLETE_GENERATION,
         'enable_community_sharing': config.ENABLE_COMMUNITY_SHARING,
         'enable_message_rating': config.ENABLE_MESSAGE_RATING,

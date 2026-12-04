@@ -89,6 +89,7 @@ from open_webui.utils.filter import (
 )
 
 from open_webui.utils.mcp.client import MCPClient
+from open_webui.utils.images.edit_guard import dropped_notice, limit_inputs
 from open_webui.utils.misc import (
     add_or_update_system_message,
     add_or_update_user_message,
@@ -1872,6 +1873,12 @@ async def chat_image_generation_handler(request: Request, form_data: dict, extra
     if len(input_images) > 0 and request.app.state.config.ENABLE_IMAGE_EDIT:
         # Edit image(s)
         try:
+            # Sunway: tell the user when the edit cap leaves some of their images out
+            _, dropped = limit_inputs(input_images)
+            notice = dropped_notice(dropped)
+            if notice:
+                await __event_emitter__({'type': 'status', 'data': {'description': notice, 'done': False}})
+
             images = await image_edits(
                 request=request,
                 form_data=EditImageForm(**{'prompt': prompt, 'image': input_images}),
