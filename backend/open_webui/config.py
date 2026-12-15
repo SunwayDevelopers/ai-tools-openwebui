@@ -32,6 +32,7 @@ from open_webui.env import (
     WEBUI_AUTH,
     WEBUI_FAVICON_URL,
     WEBUI_NAME,
+    json_env_dict,
     log,
 )
 from open_webui.internal.config import (
@@ -445,10 +446,14 @@ OPENAI_API_BASE_URLS = [
 ]
 OPENAI_API_BASE_URLS = ConfigVar('OPENAI_API_BASE_URLS', 'openai.api_base_urls', OPENAI_API_BASE_URLS)
 
+# Sunway: upstream seeds this with `{}` and never reads the environment, so a value set in
+# the Helm chart was silently ignored. It now reads OPENAI_API_CONFIGS as JSON, which is how
+# `model_ids` (the list of models the connection exposes) is pinned per deployment. Needs
+# ENABLE_PERSISTENT_CONFIG=false (staging/production), otherwise a saved database value wins.
 OPENAI_API_CONFIGS = ConfigVar(
     'OPENAI_API_CONFIGS',
     'openai.api_configs',
-    {},
+    json_env_dict('OPENAI_API_CONFIGS'),
 )
 
 # Get the actual OpenAI API key based on the base URL
