@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse
 from open_webui.env import TENANT_ID_HEADER
 from open_webui.utils.auth import get_http_authorization_cred
 from open_webui.utils.iam_session import TENANT_SLUG_COOKIE
+from open_webui.utils.retention_tenants import remember_tenant
 from open_webui.utils.tenant import (
     TenantResolutionError,
     get_tenant_resolver,
@@ -171,6 +172,8 @@ class TenantResolutionMiddleware:
                 raise TenantResolutionError(401, 'not authenticated')
             resolver = get_tenant_resolver()
             ctx = await resolver.resolve_context(iam_token, tenant_slug)
+            # Sunway: the retention sweep can only visit tenants it has seen.
+            await remember_tenant(ctx.slug)
         except TenantResolutionError as err:
             log.info('Tenant resolution denied path=%s status=%s detail=%s', path, err.status_code, err.detail)
             response = JSONResponse(status_code=err.status_code, content={'detail': err.detail})

@@ -121,6 +121,7 @@ Known traps:
 - **`/static` shows upstream branding**: `STATIC_DIR` is unset.
 - **Security headers**: `PERMISSIONS_POLICY` must have no spaces after commas, or it is silently ignored.
 - **Retention**: chats are capped at 30 per user and expire after 30 days (`utils/retention.py`). `scripts/reap_orphan_files.py` removes files left behind by old deletions (dry-run by default, `--purge` to delete).
+- **Retention across tenants**: the hourly sweep cleans the main database, then every tenant listed in its `retention_tenant` table. A tenant is added the first time someone uses it. After the first deploy of this change, open each existing tenant once. Failures are logged as `Retention sweep skipped tenant=` or `Retention sweep failed for tenant=`. The reaper script does not cover tenants.
 - **Load**: production saturates at about five chat completions per second on one replica (see the production load test page in Confluence). There is no admission control on `main` or `staging`: it exists only on the `feat/high-usage` branch (commit `c43943183`, with a frontend "taking longer than usual" message in `33f3559`) and was reverted from `main` on 2026-09-28. Under overload requests queue and then fail with a generic connection error.
 
 ---

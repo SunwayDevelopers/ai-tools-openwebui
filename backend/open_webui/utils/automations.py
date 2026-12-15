@@ -26,12 +26,18 @@ from zoneinfo import ZoneInfo
 from dateutil.rrule import rrulestr
 from fastapi import Request
 from open_webui.constants import ERROR_MESSAGES
-from open_webui.env import CHAT_RETENTION_DAYS, RETENTION_SWEEP_BATCH, RETENTION_SWEEP_INTERVAL
+from open_webui.env import (
+    CHAT_RETENTION_DAYS,
+    ENABLE_MULTI_TENANCY,
+    RETENTION_SWEEP_BATCH,
+    RETENTION_SWEEP_INTERVAL,
+)
 from open_webui.internal.db import get_async_db
 from open_webui.models.automations import AutomationModel, AutomationRuns, Automations
 from open_webui.models.chats import ChatForm, Chats
 from open_webui.models.users import Users
 from open_webui.utils.retention import run_retention_sweep
+from open_webui.utils.retention_tenants import run_tenant_retention_sweep
 from open_webui.utils.task import prompt_template
 from starlette.datastructures import Headers
 
@@ -186,6 +192,10 @@ async def _maybe_run_retention_sweep(app) -> None:
         deleted = await run_retention_sweep(CHAT_RETENTION_DAYS, RETENTION_SWEEP_BATCH, db=db)
     if deleted:
         log.info(f'Retention sweep removed {deleted} expired chat(s)')
+
+    # Sunway: the pass above only reaches the control-plane DB. Tenants have their own.
+    if ENABLE_MULTI_TENANCY:
+        await run_tenant_retention_sweep(CHAT_RETENTION_DAYS, RETENTION_SWEEP_BATCH)
 
 
 async def scheduler_worker_loop(app) -> None:
