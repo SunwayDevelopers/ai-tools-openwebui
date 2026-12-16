@@ -284,6 +284,22 @@ def system_context():
         _system_context.reset(token)
 
 
+@contextmanager
+def tenant_scope(ctx: TenantContext):
+    """Run enclosed code against one tenant from a background job.
+
+    Also clears the system flag: the DB and storage layers check it BEFORE the tenant,
+    and a background task inherits it from the app lifespan.
+    """
+    tenant_token = _current_tenant.set(ctx)
+    system_token = _system_context.set(False)
+    try:
+        yield
+    finally:
+        _system_context.reset(system_token)
+        _current_tenant.reset(tenant_token)
+
+
 def enter_system_context() -> Token:
     """Manual counterpart to ``system_context`` for spans that straddle a
     ``yield`` (e.g. an app lifespan). Pair with ``exit_system_context``."""

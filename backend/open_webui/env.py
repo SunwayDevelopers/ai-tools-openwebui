@@ -125,6 +125,27 @@ if _cuda_error:
 
 SRC_LOG_LEVELS = {}  # Legacy variable, do not remove
 
+
+def json_env_dict(name: str) -> dict:
+    """Read an environment variable holding a JSON object; `{}` if unset, invalid or not an object.
+
+    Sunway: used for OPENAI_API_CONFIGS, which upstream never reads from the environment.
+    A bad value is logged and ignored rather than stopping the app from booting.
+    """
+    raw = os.environ.get(name, '').strip()
+    if not raw:
+        return {}
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        log.error('%s is not valid JSON; ignoring it', name)
+        return {}
+    if not isinstance(value, dict):
+        log.error('%s must be a JSON object; ignoring it', name)
+        return {}
+    return value
+
+
 ####################################
 # ENV (dev,test,prod)
 ####################################
