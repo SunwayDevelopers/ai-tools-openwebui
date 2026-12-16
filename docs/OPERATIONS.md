@@ -69,7 +69,7 @@ Plain env vars are read on every restart. PersistentConfig vars take the DB valu
 - After changing a Secret, restart the deployment (`kubectl rollout restart deploy/<name> -n <ns>`) and expect an outage window.
 - Secrets that were committed earlier remain in git history. This is accepted ⟦approver, date⟧.
 
-### Image editing (V2, branch `feat/image-edit`)
+### Image editing (V2, on `staging`, not yet on `main`)
 
 Users can edit an attached image through the `edit_image` tool. It is offered only when `ENABLE_IMAGE_EDIT` is on, the model has the image-generation capability, and the user has the image-generation toggle on.
 
@@ -96,7 +96,7 @@ Behaviour to know:
 - An image over 64 megapixels is refused with a 400 before it is decoded.
 - Generation (`IMAGE_GENERATION_*`) is a separate endpoint and is untouched.
 - Edits made inside a chat request may hold a chat-completion slot while they run. This has not been checked under load.
-- Not yet verified inside schat itself, only against the gateway and by unit tests (`test/test_image_edit_guard.py`). After deploying to staging, run an edit from the UI before anything else.
+- Verified working in staging. Unit tests are in `test/test_image_edit_guard.py`. After each staging deploy, run one edit from the UI.
 
 ### Env files for local dev
 
@@ -109,7 +109,7 @@ Behaviour to know:
 - schat runs multi-tenant only (`ENABLE_MULTI_TENANCY` is pinned in `templates/configmap.yaml`). Every request resolves its tenant through IAM, and each tenant has its own database, Qdrant and storage connection.
 - **Schema changes are not applied by deploying.** Alembic migrations run per tenant database, and tenant databases are migrated manually. A new migration that nobody applies to a tenant breaks only that tenant.
 - Known case: `guardrail_event` (migration `b7f4a1c2d3e8`) must exist in each tenant DB. Guardrails still run without it, but the audit rows are not written.
-- A new tenant starts with no Groups or AccessGrants, so non-admin users see no models until access is granted.
+- Flash and Deepthink are defined in code (`backend/open_webui/model_catalogue.py`) with read access for all users, so they do not need importing into a new tenant. After creating a tenant, sign in as a non-admin and confirm both appear.
 - The chart refuses to deploy if trusted-header auth or `WEBUI_ADMIN_PASSWORD` is set (`templates/validate.yaml`). That is deliberate.
 
 ---
@@ -151,7 +151,8 @@ Known traps:
 - **Security headers**: `PERMISSIONS_POLICY` must have no spaces after commas, or it is silently ignored.
 - **Retention**: chats are capped at 30 per user and expire after 30 days (`utils/retention.py`). `scripts/reap_orphan_files.py` removes files left behind by old deletions (dry-run by default, `--purge` to delete).
 - **Retention across tenants**: the hourly sweep cleans the main database, then every tenant listed in its `retention_tenant` table. A tenant is added the first time someone uses it. After the first deploy of this change, open each existing tenant once. Failures are logged as `Retention sweep skipped tenant=` or `Retention sweep failed for tenant=`. The reaper script does not cover tenants.
-- **Load**: production saturates at about five chat completions per second on one replica (see the production load test page in Confluence). There is no admission control on `main`: it exists only on the `staging` branch (commit `c43943183`, with a frontend "taking longer than usual" message in `33f3559`) and was reverted from `main` on 2026-09-28. Under overload requests queue and then fail with a generic connection error.
+- **Model dropdown**: `model_ids` inside `OPENAI_API_CONFIGS` (set in each values file) is the list of models the app loads from LiteLLM. Models added to the LiteLLM key do not appear. A preset on a new base model needs that model added to `model_ids`, and a hidden entry for it in `model_catalogue.py` or it shows up as its own option. If the variable is missing or is not valid JSON, the app loads every model on the key.
+- **Load**: production saturates at about five chat completions per second on one replica (see the production load test page in Confluence). Admission control (80 completions in flight by default, `CHAT_COMPLETION_MAX_CONCURRENCY`) and the high-demand message are on `staging` (commits `3e2932a6d` and `7d9dbb1e8`). They are not on `main` or `hotfix`, so production does not have them. Under overload, requests in production wait in a queue, and if they wait too long they might fail with a generic connection error.
 
 ---
 
@@ -166,14 +167,14 @@ Known traps:
 | SDeck | slide generation through MCP | see the SDeck repo docs |
 | WorkOS | sign-in (OIDC) | Shao Wei/Joshua from Digital Development team |
 
-Model hosting is moving to the shared namespace `project-llm-deployment`. When a model moves, update the image-generation endpoint and the LiteLLM route in the values files, redeploy, and re-run §5.
+Model hosting is moving to the shared namespace `project-user-llm-deployment`. When a model moves, update the image-generation endpoint and the LiteLLM route in the values files, redeploy, and re-run §5.
 
 ---
 
 ## 8. Open items (verify, then delete from this list)
 
-- Branches: `main` is production and `staging` is the experiment line. The V2 work sits on `feat/image-edit`, which already contains `feat/high-usage` (admission control, the high-usage message) and `hotfix`, plus image editing. The **staging deployment** runs an image built from `feat/image-edit` (`63d0bea`). Redeploying staging from `staging` would drop all of it. ⟦decide: when to merge `feat/image-edit` into `staging`, then `main`⟧
-- **`main` and `staging` cannot build an image today.** `onnxruntime-node` downloads a file from a Microsoft release that no longer exists (404). The fix is one line in the `Dockerfile` (`ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip`) and exists only on `hotfix`, `feat/high-usage` and `feat/image-edit`. Production keeps running its older image, but a redeploy from `main` fails until the fix is merged.
+- Branches: `staging` holds the V2 work (image editing, admission control) plus everything on `hotfix`. **Production is deployed from `hotfix`**, which adds the build fix, retention across tenants and the model dropdown fix to the V1 code, without the V2 work.
+- **`main` cannot build an image today.** `onnxruntime-node` downloads a file from a Microsoft release that no longer exists (404). The fix is one line in the `Dockerfile` (`ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip`) and is on `hotfix` and `staging`. Until it is merged into `main`, deploy production from `hotfix`. A production build from `main` fails, and `main` does not have the retention or dropdown fixes.
 - The current branch map, the PCAI model setup and the known multi-tenancy issues are on the Confluence page "PCAI and SCore.ai Documentation".
 - ⟦tenant migration procedure, owner, and which tenants have `guardrail_event`⟧
 - ⟦live check that `ENABLE_PERSISTENT_CONFIG` is `false` in both environments⟧
