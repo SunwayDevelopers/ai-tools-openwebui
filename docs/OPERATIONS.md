@@ -167,7 +167,7 @@ Known traps:
 | SDeck | slide generation through MCP | see the SDeck repo docs |
 | WorkOS | sign-in (OIDC) | Shao Wei/Joshua from Digital Development team |
 
-Model hosting is moving to the shared namespace `project-user-llm-deployment`. When a model moves, update the image-generation endpoint and the LiteLLM route in the values files, redeploy, and re-run §5.
+Model hosting is moving to the shared namespace `project-llm-deployment`. When a model moves, update the image-generation endpoint and the LiteLLM route in the values files, redeploy, and re-run §5.
 
 ---
 
