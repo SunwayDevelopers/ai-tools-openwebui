@@ -120,6 +120,15 @@ user and never stop inside your reasoning."""
 CODING_TAIL = """For code: prefer complete, runnable output over fragments. State the language and any assumptions you made. If the requirements are ambiguous, choose the most conventional interpretation and say which one you chose."""
 
 
+# Sunway: the served DeepSeek model every tier chains to. ONE constant on purpose, so moving
+# the tiers to another served model is a one-line change here (plus the manifest `model_ids`).
+#
+# Interim (2026-12): 'deepseek-v4.1-flash-1214' is the LiteLLM route name for DeepSeek V4.1
+# served by Alibaba, a temporary stand-in while the PCAI GPUs are freed for the self-hosted copy.
+# Once that is up, change this to 'deepseek-ai/DeepSeek-V4.1-Flash-1214' (the vLLM served name).
+BASE_MODEL_ID = 'deepseek-v4.1-flash-1214'
+
+
 def system_prompt(date: str = '', tail: str = '') -> str:
     """Assemble a system prompt from the shared policy plus optional slot content."""
     parts = [IDENTITY]
@@ -252,7 +261,7 @@ MODEL_CATALOGUE: list[dict] = [
         'updated_at': 1786072587,
     },
     {
-        'id': 'deepseek-ai/DeepSeek-V4-Flash-0731',
+        'id': BASE_MODEL_ID,
         'name': 'DeepSeek',
         'base_model_id': None,
         'is_active': True,
@@ -296,10 +305,14 @@ MODEL_CATALOGUE: list[dict] = [
     {
         'id': 'schat-quick',
         'name': 'Flash',
-        'base_model_id': 'deepseek-ai/DeepSeek-V4-Flash-0731',
+        'base_model_id': BASE_MODEL_ID,
         'is_active': True,
         'system': system_prompt(date=AUTHORITATIVE_DATE),
-        'params': {'custom_params': {'chat_template_kwargs': {'thinking': False}}, 'function_calling': 'native'},
+        # Sunway: Flash moved from "thinking off" to reasoning_effort 'low' with the V4.1 flip
+        # (2026-12). The old `chat_template_kwargs.thinking = False` is ignored by the V4.1 route
+        # (it kept reasoning at a high-ish default), while `reasoning_effort` is honoured. 'low' is a
+        # little reasoning for everyday web-search summaries; Deepthink sits far above it.
+        'params': {'function_calling': 'native', 'reasoning_effort': 'low'},
         'meta': {
             'builtinTools': {
                 'automations': False,
@@ -337,7 +350,7 @@ MODEL_CATALOGUE: list[dict] = [
     {
         'id': 'schat-coding',
         'name': 'Coder',
-        'base_model_id': 'deepseek-ai/DeepSeek-V4-Flash-0731',
+        'base_model_id': BASE_MODEL_ID,
         'is_active': True,
         'system': system_prompt(date=AUTHORITATIVE_DATE, tail=CODING_TAIL),
         # Sunway: raised from 'low' to 'high' (2026-08-17). DeepSeek-V4-Flash names its effort
@@ -393,10 +406,14 @@ MODEL_CATALOGUE: list[dict] = [
     {
         'id': 'schat-deepthink',
         'name': 'Deepthink',
-        'base_model_id': 'deepseek-ai/DeepSeek-V4-Flash-0731',
+        'base_model_id': BASE_MODEL_ID,
         'is_active': True,
         'system': system_prompt(date=AUTHORITATIVE_DATE),
-        'params': {'function_calling': 'native', 'reasoning_effort': 'high'},
+        # Sunway: raised 'high' -> 'xhigh' with the V4.1 flip (2026-12), on the tier whose description
+        # already promises the wait. 'max' stays unused (about 4x the tokens of 'high' in testing).
+        # xhigh may be an alias of 'high' on some serving stacks; on PCAI, confirm it uses more
+        # reasoning tokens than 'high' and fall back to 'high' if it does not.
+        'params': {'function_calling': 'native', 'reasoning_effort': 'xhigh'},
         'meta': {
             'builtinTools': {
                 'automations': False,
