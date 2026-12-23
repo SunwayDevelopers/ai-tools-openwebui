@@ -128,6 +128,12 @@ CODING_TAIL = """For code: prefer complete, runnable output over fragments. Stat
 # Once that is up, change this to 'deepseek-ai/DeepSeek-V4.1-Flash-1214' (the vLLM served name).
 BASE_MODEL_ID = 'deepseek-v4.1-flash-1214'
 
+# Sunway: the DeepSeek tiers below carry `vision: True`, so a chat image is sent straight to the
+# model. With `vision: False` the image would instead be read by the vision LLM (Gemma,
+# RAG_IMAGE_VISION_LLM_*) and injected as text. DeepSeek V4 was text-only (False); V4.1 served
+# through LiteLLM accepts images natively. This depends on the serving stack running V4.1 with
+# image input enabled -- confirm that on PCAI, and set these back to False if it is not.
+
 
 def system_prompt(date: str = '', tail: str = '') -> str:
     """Assemble a system prompt from the shared policy plus optional slot content."""
@@ -288,7 +294,7 @@ MODEL_CATALOGUE: list[dict] = [
                 'status_updates': True,
                 'terminal': False,
                 'usage': False,
-                'vision': False,
+                'vision': True,
                 'web_search': True,
             },
             'defaultFeatureIds': ['web_search', 'image_generation'],
@@ -334,7 +340,7 @@ MODEL_CATALOGUE: list[dict] = [
                 'status_updates': True,
                 'terminal': False,
                 'usage': False,
-                'vision': False,
+                'vision': True,
                 'web_search': True,
             },
             'defaultFeatureIds': ['web_search', 'image_generation'],
@@ -385,7 +391,7 @@ MODEL_CATALOGUE: list[dict] = [
                 'status_updates': True,
                 'terminal': False,
                 'usage': False,
-                'vision': False,
+                'vision': True,
                 'web_search': True,
             },
             'defaultFeatureIds': ['web_search', 'image_generation'],
@@ -435,7 +441,7 @@ MODEL_CATALOGUE: list[dict] = [
                 'status_updates': True,
                 'terminal': False,
                 'usage': False,
-                'vision': False,
+                'vision': True,
                 'web_search': True,
             },
             'defaultFeatureIds': ['web_search', 'image_generation'],
