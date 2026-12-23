@@ -204,3 +204,11 @@ def test_every_entry_has_the_fields_the_data_layer_requires():
     for entry in MODEL_CATALOGUE:
         assert required <= set(entry), entry.get('id')
         assert entry['is_active'] is True, entry['id']
+
+
+def test_deepseek_tiers_send_images_natively():
+    """`vision` decides the image path: True sends the image to the model, False routes it through
+    the vision LLM (Gemma) and injects text. Pinned explicitly because a missing key also reads as
+    True, so a silent edit here would change behaviour without any error."""
+    for model_id in (BASE_MODEL_ID, *PRESETS):
+        assert BY_ID[model_id]['meta']['capabilities']['vision'] is True, model_id
