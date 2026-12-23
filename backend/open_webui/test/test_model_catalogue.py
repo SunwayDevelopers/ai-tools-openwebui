@@ -18,6 +18,7 @@ import hashlib
 
 from open_webui.model_catalogue import (
     AUTHORITATIVE_DATE,
+    BASE_MODEL_ID,
     CODING_TAIL,
     IDENTITY,
     MODEL_CATALOGUE,
@@ -31,7 +32,7 @@ BY_ID = {entry['id']: entry for entry in MODEL_CATALOGUE}
 # The five models that carry a system prompt, and which slots each one fills.
 PROMPT_SHAPE = {
     'Qwen/Qwen3.6-35B-A3B': (AUTHORITATIVE_DATE, QWEN_REASONING_TAIL),
-    'deepseek-ai/DeepSeek-V4-Flash-0731': (AUTHORITATIVE_DATE, ''),
+    BASE_MODEL_ID: (AUTHORITATIVE_DATE, ''),
     'schat-quick': (AUTHORITATIVE_DATE, ''),
     'schat-deepthink': (AUTHORITATIVE_DATE, ''),
     'schat-coding': (AUTHORITATIVE_DATE, CODING_TAIL),
@@ -51,7 +52,7 @@ EXPECTED_HIDDEN = {
     'google/gemma-4-E4B-it': True,
     'Qwen/Qwen-Image': True,
     'BAAI/bge-m3': True,
-    'deepseek-ai/DeepSeek-V4-Flash-0731': True,
+    BASE_MODEL_ID: True,
     'schat-quick': None,
     'schat-coding': True,
     'schat-deepthink': None,
@@ -62,7 +63,7 @@ EXPECTED_HIDDEN = {
 SELECTABLE = ('schat-quick', 'schat-deepthink')
 
 PRESETS = ('schat-quick', 'schat-coding', 'schat-deepthink')
-BASE_MODEL = 'deepseek-ai/DeepSeek-V4-Flash-0731'
+BASE_MODEL = BASE_MODEL_ID
 
 
 # SHA-256 of each assembled prompt, taken from the models that were running in production and
@@ -79,7 +80,7 @@ GOLDEN_PROMPT_SHA256 = {
     # message language" to "default to English, switch only on an explicit request" --
     # a deliberate product decision, not a drift fix. Re-pinned in the same commit.
     'Qwen/Qwen3.6-35B-A3B': ('8a2c9effe6fc0d2468689b7a8eb953bd887d7838b18c4fdc8aea469e99fb3bb6', 2941),
-    'deepseek-ai/DeepSeek-V4-Flash-0731': ('022ff80670c952f659f7eabdaf7fffc25855fb5e8060e08aa1699815467e82b2', 2812),
+    BASE_MODEL_ID: ('022ff80670c952f659f7eabdaf7fffc25855fb5e8060e08aa1699815467e82b2', 2812),
     'schat-quick': ('022ff80670c952f659f7eabdaf7fffc25855fb5e8060e08aa1699815467e82b2', 2812),
     'schat-coding': ('cb4180c5389b5b7b5931c1b6fc8853d6f08a9165416f9483e6814bb646c38150', 3029),
     'schat-deepthink': ('022ff80670c952f659f7eabdaf7fffc25855fb5e8060e08aa1699815467e82b2', 2812),
@@ -101,7 +102,7 @@ def test_flash_and_deepthink_share_the_base_prompt_exactly():
     """Three of the five prompts are the unmodified shared policy. If one drifts, the hash test
     above localises it; this one states the intent."""
     base = GOLDEN_PROMPT_SHA256['schat-quick'][0]
-    for model_id in ('deepseek-ai/DeepSeek-V4-Flash-0731', 'schat-quick', 'schat-deepthink'):
+    for model_id in (BASE_MODEL_ID, 'schat-quick', 'schat-deepthink'):
         assert GOLDEN_PROMPT_SHA256[model_id][0] == base, model_id
 
 
@@ -168,8 +169,9 @@ def test_tiers_are_differentiated_by_parameters_not_by_prose():
     """Flash and Deepthink share a prompt on purpose -- depth belongs in the parameter. If these
     ever diverge in prose instead, the tier contract has moved to the wrong place."""
     assert BY_ID['schat-quick']['system'] == BY_ID['schat-deepthink']['system']
-    quick = BY_ID['schat-quick']['params']['custom_params']['chat_template_kwargs']
-    assert quick['thinking'] is False
+    # Flash no longer uses the `thinking: False` template switch -- the V4.1 route ignores it.
+    # Its depth is a real, low `reasoning_effort` instead (see the ladder test).
+    assert 'custom_params' not in BY_ID['schat-quick']['params']
 
 
 def test_effort_ladder_is_the_decided_one():
@@ -180,8 +182,9 @@ def test_effort_ladder_is_the_decided_one():
     intentional. Pinning makes a change to the ladder a reviewed decision, the same gate the
     golden prompt hashes provide. Update these alongside a measurement, not casually.
     """
+    assert BY_ID['schat-quick']['params']['reasoning_effort'] == 'low'
     assert BY_ID['schat-coding']['params']['reasoning_effort'] == 'high'
-    assert BY_ID['schat-deepthink']['params']['reasoning_effort'] == 'high'
+    assert BY_ID['schat-deepthink']['params']['reasoning_effort'] == 'xhigh'
     # 'max' is unmeasured on this model family; keep it out until someone measures it.
     efforts = [m['params'].get('reasoning_effort') for m in MODEL_CATALOGUE]
     assert 'max' not in efforts

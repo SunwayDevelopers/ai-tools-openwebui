@@ -804,7 +804,7 @@ async def get_user_preview(
     # The fix is here and NOT a matter of making those base models private:
     # has_base_model_access() walks the base_model_id chain and denies the whole chain the
     # moment a registered base denies access, so revoking public read on
-    # deepseek-ai/DeepSeek-V4-Flash-0731 would take Flash, Coder AND Deepthink down with it
+    # the DeepSeek base model (BASE_MODEL_ID in model_catalogue.py) would take Flash, Coder AND Deepthink down with it
     # for every user -- all three name it as their base_model_id.
     def _is_hidden(model) -> bool:
         meta = model.meta.model_dump() if model.meta else {}
