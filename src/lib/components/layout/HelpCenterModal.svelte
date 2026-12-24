@@ -105,7 +105,7 @@
 			category: 'Images',
 			question: 'Can it read images and screenshots?',
 			answer:
-				'It reads text inside an image reliably — screenshots of error messages, forms, printed tables, whiteboards with writing on them.\n\nPurely visual content — a photo, diagram or chart with little or no text in it — is a different case. What it can tell you about that depends on the image, and it is not a substitute for actually looking at it yourself. If the visual details matter, describe them in words as well as attaching the image.'
+				'Yes. Flash and Deepthink can read text in screenshots and pictures. They can also describe photos, diagrams and charts.\n\nThey may misread small text or miss details. If a detail matters, check the image or point it out in your message.'
 		},
 		{
 			category: 'Images',

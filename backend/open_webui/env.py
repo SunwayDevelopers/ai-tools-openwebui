@@ -792,12 +792,10 @@ try:
 except (ValueError, TypeError):
     RAG_PDF_MAX_PAGES = 400
 
-# Image OCR fallback (Sunway): when a selected model is NOT vision-capable
-# (capabilities.vision = false in Admin > Models), uploaded images are run through
-# the content-extraction engine (Docling OCR) and their extracted text is injected as
-# context instead of an image_url the text-only model can't consume. Lets text models
-# like DeepSeek "read" document images/screenshots. Purely visual images still need a
-# vision model. Default on.
+# Image fallback (Sunway): strip image inputs for models without vision support.
+# The file-source path injects text extracted by the configured vision LLM or by
+# Docling OCR when no vision LLM is configured. The vision-enabled DeepSeek tiers
+# receive images directly. Default on.
 ENABLE_IMAGE_OCR_FALLBACK = os.getenv('ENABLE_IMAGE_OCR_FALLBACK', 'True').lower() == 'true'
 
 # PDF fast-path: when the engine is Docling and this is enabled, born-digital PDFs

@@ -124,9 +124,8 @@ Do these on staging, then on production:
 4. Ask a question over a knowledge base. Reranking should run. A missing reranker key or URL leaves it configured but never called.
 5. Web search returns results (SearXNG).
 6. Generate an image. If image editing is enabled, also attach an image and ask for a change.
-7. From schat, generate a slide deck through SDeck.
+7. From schat, generate a slide deck through SDeck. This is the only check of the schat-to-SDeck link, and it fails silently (slide generation just stops working). Run it in any environment where the SDeck integration is enabled.
 8. Send a message containing a made-up NRIC such as `900101-14-5678` and confirm it is redacted. Then look for a row in `guardrail_event`.
-9. Check `GET /api/v1/retrieval/embedding` as an admin if you touched embedding settings.
 
 ---
 
@@ -169,12 +168,20 @@ Known traps:
 
 Model hosting is moving to the shared namespace `project-llm-deployment`. When a model moves, update the image-generation endpoint and the LiteLLM route in the values files, redeploy, and re-run §5.
 
+### How the chat models are wired
+
+- **The catalogue is code.** `backend/open_webui/model_catalogue.py` defines every model and preset. Flash (`schat-quick`), Coder (`schat-coding`, hidden) and Deepthink (`schat-deepthink`) are presets that all chain to **one base model**, set by the constant `BASE_MODEL_ID`. Their IDs never change, so existing chats and the default model keep working.
+- **Thinking levels are `reasoning_effort` on the preset:** Flash `low`, Coder `high`, Deepthink `xhigh`. `max` is deliberately unused. `xhigh` may be an alias of `high` on some serving stacks, so on a new stack confirm that it uses more reasoning tokens than `high`, and fall back to `high` if it does not. `test_model_catalogue.py` pins these values, so a change is deliberate.
+- **Images.** The DeepSeek tiers carry `vision: True`, so a chat image goes to the model directly. With `vision: False` an image would be read by the vision LLM (`RAG_IMAGE_VISION_LLM_*`, currently `google/gemma-4-E4B-it`) and injected as text. Gemma is still what reads **images embedded in DOCX/PPTX files**. Unsetting those env vars drops that to Docling OCR, which reads text but cannot describe diagrams or charts. Before removing the Gemma route in LiteLLM, check its usage for other consumers.
+- **Changing the base model.** Change `BASE_MODEL_ID` to the model's served name (the vLLM name, which is the Hugging Face repo name unless overridden) and update `model_ids` in the staging and production manifests. In production the order matters: add the new ID to `model_ids` and keep the old one, deploy the image, check the dropdown, then remove the old ID. Otherwise Flash and Deepthink lose their base for a while, or a stray plain model shows in the selector. After any model change also check that the serving stack accepts `reasoning_effort` and that `xhigh` behaves differently from `high`, that image input works (otherwise set `vision` back to `False`), and that SDeck's `CUSTOM_MODEL` is updated, followed by a rollout restart.
+
 ---
 
 ## 8. Open items (verify, then delete from this list)
 
 - Branches: `staging` holds the V2 work (image editing, admission control) plus everything on `hotfix`. **Production is deployed from `hotfix`**, which adds the build fix, retention across tenants and the model dropdown fix to the V1 code, without the V2 work.
 - **`main` cannot build an image today.** `onnxruntime-node` downloads a file from a Microsoft release that no longer exists (404). The fix is one line in the `Dockerfile` (`ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip`) and is on `hotfix` and `staging`. Until it is merged into `main`, deploy production from `hotfix`. A production build from `main` fails, and `main` does not have the retention or dropdown fixes.
-- The current branch map, the PCAI model setup and the known multi-tenancy issues are on the Confluence page "PCAI and SCore.ai Documentation".
+- The current branch map and the PCAI model setup are on the Confluence page "PCAI and SCore.ai Documentation".
 - ⟦tenant migration procedure, owner, and which tenants have `guardrail_event`⟧
 - ⟦live check that `ENABLE_PERSISTENT_CONFIG` is `false` in both environments⟧
+- Decide whether to drop `google/gemma-4-E4B-it` once V4.1 on PCAI takes images: repoint `RAG_IMAGE_VISION_LLM_MODEL` to it with low reasoning in `RAG_IMAGE_VISION_LLM_EXTRA_BODY`, test a slide deck on staging, then remove the Gemma route and catalogue entry.
