@@ -73,7 +73,7 @@ IMAGES_OPENAI_API_BASE_URL: 'https://qwen-image.project-user-ivanbek.serving.mym
 
 # ── Models / presets (Item 9) ───────────────────────────────────────────────
 DEFAULT_MODELS: 'schat-quick'
-MODEL_ORDER_LIST: '["deepseek-ai/DeepSeek-V4-Flash-0731","google/gemma-4-E4B-it","Qwen/Qwen-Image","Qwen/Qwen3.6-35B-A3B","schat-coding","schat-deepthink","schat-quick"]'
+MODEL_ORDER_LIST: '["deepseek-ai/DeepSeek-V4.1-Flash-1214","google/gemma-4-E4B-it","Qwen/Qwen-Image","Qwen/Qwen3.6-35B-A3B","schat-coding","schat-deepthink","schat-quick"]'
 ```
 
 Plus the curated `DEFAULT_MODEL_METADATA` (§5) and `USER_PERMISSIONS` (§6).
