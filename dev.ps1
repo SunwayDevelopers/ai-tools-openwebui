@@ -368,7 +368,7 @@ Set-EnvDefault BYPASS_WEB_SEARCH_EMBEDDING_AND_RETRIEVAL 'true'
 # Tier ordering + which preset a brand-new chat opens on -- BAAI/bge-m3 deliberately
 # dropped from the order list, that MLIS deployment was paused 2026-08-16.
 Set-EnvDefault DEFAULT_MODELS                'schat-quick'
-Set-EnvDefault MODEL_ORDER_LIST              '["deepseek-ai/DeepSeek-V4-Flash-0731","google/gemma-4-E4B-it","Qwen/Qwen-Image","Qwen/Qwen3.6-35B-A3B","schat-coding","schat-deepthink","schat-quick"]'
+Set-EnvDefault MODEL_ORDER_LIST              '["deepseek-ai/DeepSeek-V4.1-Flash-1214","google/gemma-4-E4B-it","Qwen/Qwen-Image","Qwen/Qwen3.6-35B-A3B","schat-coding","schat-deepthink","schat-quick"]'
 # Curated safety nets -- without these, the flip reverts both to upstream's raw
 # permissive defaults (terminal/code_interpreter/notes all "on" for every model and
 # user), silently re-arming everything the global flags currently suppress.
@@ -439,7 +439,7 @@ Set-EnvDefault CROSS_ORIGIN_RESOURCE_POLICY 'same-site'
 # an existing dev DB (the postgres volume persists across restarts) the code default only
 # applies to a FRESH database -- flip them in Admin Settings to change an existing one.
 if (-not $env:WEBUI_SECRET_KEY) { $env:WEBUI_SECRET_KEY = 'dev-secret-key-change-in-prod-not-for-real-use' }
-if (-not $env:DEFAULT_MODELS)   { $env:DEFAULT_MODELS   = 'deepseek-ai/DeepSeek-V4-Flash-0731' }
+if (-not $env:DEFAULT_MODELS)   { $env:DEFAULT_MODELS   = 'schat-deepthink' }
 
 # -- run backend + frontend in this terminal -----------------------------------
 
