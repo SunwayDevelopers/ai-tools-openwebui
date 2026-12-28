@@ -511,6 +511,12 @@ class AccessGrantsTable:
         - There's a grant for the specific user with the requested permission
         - There's a grant for any of the user's groups with the requested permission
         """
+        if resource_type == 'model':
+            accessible_ids = await self.get_accessible_resource_ids(
+                user_id, resource_type, [resource_id], permission=permission
+            )
+            return resource_id in accessible_ids
+
         async with get_async_db_context(db) as db:
             # Build conditions for matching grants
             conditions = [
@@ -570,6 +576,16 @@ class AccessGrantsTable:
         """
         if not resource_ids:
             return set()
+
+        if resource_type == 'model':
+            # Catalogue grants are authoritative for models in every tenant.
+            # Old database rows cannot grant write access to code-defined models.
+            if permission != 'read':
+                return set()
+            from open_webui.models.models import Models
+
+            models = await Models.get_models_by_ids(resource_ids)
+            return {model.id for model in models if has_public_read_access_grant(model.access_grants)}
 
         async with get_async_db_context(db) as db:
             conditions = [
