@@ -123,10 +123,8 @@ CODING_TAIL = """For code: prefer complete, runnable output over fragments. Stat
 # Sunway: the served DeepSeek model every tier chains to. ONE constant on purpose, so moving
 # the tiers to another served model is a one-line change here (plus the manifest `model_ids`).
 #
-# Interim (2026-12): 'deepseek-v4.1-flash-1214' is the LiteLLM route name for DeepSeek V4.1
-# served by Alibaba, a temporary stand-in while the PCAI GPUs are freed for the self-hosted copy.
-# Once that is up, change this to 'deepseek-ai/DeepSeek-V4.1-Flash-1214' (the vLLM served name).
-BASE_MODEL_ID = 'deepseek-v4.1-flash-1214'
+# This ID must match the LiteLLM route to the self-hosted PCAI deployment.
+BASE_MODEL_ID = 'deepseek-ai/DeepSeek-V4.1-Flash-1214'
 
 # Sunway: the DeepSeek tiers below carry `vision: True`, so a chat image is sent straight to the
 # model. With `vision: False` the image would instead be read by the vision LLM (Gemma,
